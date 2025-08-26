@@ -1,9 +1,10 @@
+# app.py
 import streamlit as st
 from rag_implementation import setup_components, setup_router_chain
 import textwrap
 
 # Use Streamlit's caching to load the model and components only once.
-@st.cache_resource
+@st.cache_resource(show_spinner="Loading RAG pipeline...")
 def load_chain():
     """Load and cache the router chain to avoid reloading on every interaction."""
     retriever, embeddings, llm = setup_components()
@@ -41,11 +42,18 @@ if router_chain:
         with st.chat_message("assistant"):
             with st.spinner("Thinking..."):
                 # Invoke the router chain with the user's query
-                response = router_chain.invoke({"input": prompt})
+                response = router_chain.invoke({"query": prompt})
                 
                 # Format the final response for display
-                answer_text = response.get("result", response.get("text", "Sorry, I couldn't find an answer."))
-                
+                if isinstance(response.get("result"), dict):
+                    # RAG chain: result is a dict with 'result' and 'source_documents'
+                    answer_text = response["result"].get("result", "Sorry, I couldn't find an answer.")
+                    source_docs = response["result"].get("source_documents", [])
+                else:
+                    # General chain: result is a string (from LLMChain)
+                    answer_text = response.get("result", "Sorry, I couldn't find an answer.")
+                    source_docs = []
+
                 # Start with the main answer
                 full_response = f"{answer_text}\n\n"
 
@@ -54,9 +62,9 @@ if router_chain:
                 full_response += f"***Route Taken:*** `{route}`\n\n"
 
                 # Add source documents if the RAG chain was used
-                if isinstance(response.get("result"), dict) and "source_documents" in response["result"]:
+                if source_docs:
                     full_response += "***Sources:***\n"
-                    for i, doc in enumerate(response["result"]["source_documents"]):
+                    for i, doc in enumerate(source_docs):
                         source = doc.metadata.get("source", "Unknown").split('/')[-1]
                         page = doc.metadata.get("page", "N/A")
                         full_response += f"- **{i+1}:** *{source}* (Page: {page})\n"

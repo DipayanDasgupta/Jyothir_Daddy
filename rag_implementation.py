@@ -12,15 +12,14 @@ import textwrap
 from typing import List
 
 # --- LangChain Imports ---
-from langchain.chains import RetrievalQA
+from langchain.chains import RetrievalQA, LLMChain
 from langchain.prompts import PromptTemplate
 from langchain.text_splitter import RecursiveCharacterTextSplitter
 from langchain_community.document_loaders import PyPDFLoader, TextLoader
-from langchain_community.vectorstores import FAISS
+from langchain_community.vectorstores import FAISS, Chroma
 from langchain_huggingface import HuggingFaceEmbeddings, HuggingFacePipeline
 from langchain.chains.router import MultiRouteChain
 from langchain.chains.router.embedding_router import EmbeddingRouterChain
-from langchain_community.vectorstores import Chroma
 from langchain_core.documents import Document
 
 # --- Transformers Imports for the LLM ---
@@ -131,11 +130,12 @@ Answer:"""
     # General chain setup
     general_prompt_template = """You are a helpful assistant. Answer the following question.
 
-Question: {input}
+Question: {query}
 Answer:"""
-    GENERAL_PROMPT = PromptTemplate(template=general_prompt_template, input_variables=["input"])
+    GENERAL_PROMPT = PromptTemplate(template=general_prompt_template, input_variables=["query"])
     
-    general_chain = GENERAL_PROMPT | llm
+    # Fix: Wrap the RunnableSequence in a legacy LLMChain for compatibility with MultiRouteChain
+    general_chain = LLMChain(llm=llm, prompt=GENERAL_PROMPT)
 
     # Route descriptions
     route_descriptions = [
@@ -145,10 +145,9 @@ Answer:"""
     
     # Setup the router chain
     router_chain = EmbeddingRouterChain.from_names_and_descriptions(
-        names_and_descriptions=route_descriptions,  # Pass as a list of tuples
+        names_and_descriptions=route_descriptions,
         vectorstore_cls=Chroma,
-        embeddings=embeddings,
-        router_output_key="next_chain_name"
+        embeddings=embeddings
     )
 
     # Map the router's output to the actual chain
@@ -202,5 +201,5 @@ if __name__ == "__main__":
             if query.lower() == 'exit':
                 break
             
-            response = router.invoke({"input": query})
+            response = router.invoke({"query": query})
             pretty_print_response(response)
